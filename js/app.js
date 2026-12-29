@@ -97,42 +97,77 @@
     return target;
   }
 
+  // 从候选里挑一道：优先补最缺的难度档
+  function pickFrom(pool, used, targets, diffOf) {
+    var bestDiff = null, bestNeed = -Infinity;
+    Object.keys(targets).forEach(function (d) {
+      var need = targets[d] - (used[d] || 0);
+      if (need <= 0) return;
+      var has = false;
+      for (var i = 0; i < pool.length; i++) {
+        if (diffOf(pool[i]) === d) { has = true; break; }
+      }
+      if (!has) return;
+      if (need > bestNeed) { bestNeed = need; bestDiff = d; }
+    });
+    var idx = -1, i;
+    if (bestDiff !== null) {
+      var cand = [];
+      for (i = 0; i < pool.length; i++) if (diffOf(pool[i]) === bestDiff) cand.push(i);
+      idx = cand[Math.floor(Math.random() * cand.length)];
+    } else {
+      idx = Math.floor(Math.random() * pool.length);
+    }
+    return idx;
+  }
+
   function buildPaper() {
     var targets = difficultyTargets();
     var used = {};
     Object.keys(targets).forEach(function (d) { used[d] = 0; });
+    var diffOfQ = function (q) { return q.diff; };
 
-    var paper = [];
+    var chosen = [];     // {q, zone}
+    var taken = {};
+
+    // 1) 每个展区各抽 quota 道（默认 1 道）
     META.zones.forEach(function (zone) {
       var pool = shuffle(BANK[zone.name].slice());
-      var picked = [];
-      for (var k = 0; k < zone.quota; k++) {
-        // 优先补最缺的难度档
-        var bestDiff = null, bestNeed = -Infinity;
-        Object.keys(targets).forEach(function (d) {
-          var need = targets[d] - (used[d] || 0);
-          if (need <= 0) return;
-          var has = pool.some(function (q) { return q.diff === d; });
-          if (!has) return;
-          if (need > bestNeed) { bestNeed = need; bestDiff = d; }
-        });
-        var idx = -1;
-        if (bestDiff !== null) {
-          var cand = [];
-          for (var i = 0; i < pool.length; i++) if (pool[i].diff === bestDiff) cand.push(i);
-          idx = cand[Math.floor(Math.random() * cand.length)];
-        } else {
-          idx = Math.floor(Math.random() * pool.length);
-        }
-        var q = pool.splice(idx, 1)[0];
+      for (var k = 0; k < zone.quota && pool.length; k++) {
+        var q = pool.splice(pickFrom(pool, used, targets, diffOfQ), 1)[0];
         used[q.diff] = (used[q.diff] || 0) + 1;
-        picked.push(q);
+        taken[q.id] = 1;
+        chosen.push({ q: q, zone: zone.name });
       }
-      picked.forEach(function (q) {
-        var order = q.opts.map(function (_, i) { return i; });
-        if (q.type !== '判断') shuffle(order); // 判断题保持「正确/错误」顺序
-        paper.push({ id: q.id, zone: zone.name, order: order });
+    });
+
+    // 2) 再从整个题库随机补 extra 道（不限展区，不重复）
+    var extra = META.extra || 0;
+    if (extra > 0) {
+      var rest = [];
+      META.zones.forEach(function (zone) {
+        BANK[zone.name].forEach(function (q) {
+          if (!taken[q.id]) rest.push({ q: q, zone: zone.name });
+        });
       });
+      shuffle(rest);
+      var diffOfE = function (o) { return o.q.diff; };
+      var extraPicked = [];
+      for (var n = 0; n < extra && rest.length; n++) {
+        var o = rest.splice(pickFrom(rest, used, targets, diffOfE), 1)[0];
+        used[o.q.diff] = (used[o.q.diff] || 0) + 1;
+        extraPicked.push(o);
+      }
+      shuffle(extraPicked);
+      chosen = chosen.concat(extraPicked);
+    }
+
+    // 3) 生成试卷（每题选项顺序打乱，判断题保持 正确/错误）
+    var paper = [];
+    chosen.forEach(function (it) {
+      var order = it.q.opts.map(function (_, i) { return i; });
+      if (it.q.type !== '判断') shuffle(order);
+      paper.push({ id: it.q.id, zone: it.zone, order: order });
     });
     return paper;
   }

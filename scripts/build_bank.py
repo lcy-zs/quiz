@@ -24,14 +24,13 @@ OUT = ROOT / "js" / "questions.js"
 TEST_SIZE = 10
 PER_SCORE = 10
 
-# 每个展区抽几题（合计必须 = TEST_SIZE）。
-# 配额按各展区题量比例分配，并保证每个展区至少 1 题。
+# 每个展区必抽几题；剩下的名额（TEST_SIZE - 各展区配额之和）从全库随机抽。
 QUOTA = {
     "序厅与航天史": 1,
-    "运载火箭与发射": 2,
-    "卫星小帮手": 2,
+    "运载火箭与发射": 1,
+    "卫星小帮手": 1,
     "载人航天与空间站": 1,
-    "嫦娥探月": 2,
+    "嫦娥探月": 1,
     "深空探测": 1,
     "航天精神与未来": 1,
 }
@@ -117,17 +116,21 @@ def main():
     if extra:
         raise SystemExit(f"QUOTA 里有题库不存在的展区: {extra}")
     total_q = sum(QUOTA[z] for z in zones)
-    if total_q != TEST_SIZE:
-        raise SystemExit(f"各展区配额合计 {total_q} ≠ 抽题总数 {TEST_SIZE}")
+    if total_q > TEST_SIZE:
+        raise SystemExit(f"各展区配额合计 {total_q} > 抽题总数 {TEST_SIZE}")
     for z in zones:
         if QUOTA[z] > counts[z]:
             raise SystemExit(f"{z} 只有 {counts[z]} 题，却要抽 {QUOTA[z]} 题")
+    extra_q = TEST_SIZE - total_q
+    if sum(counts.values()) < TEST_SIZE:
+        raise SystemExit(f"题库共 {sum(counts.values())} 题，不够抽 {TEST_SIZE} 题")
 
     payload = {
         "meta": {
             "title": "航天科普答题",
             "testSize": TEST_SIZE,
             "perScore": PER_SCORE,
+            "extra": extra_q,
             "source": src.name,
             "zones": [{"name": z, "count": counts[z], "quota": QUOTA[z]} for z in zones],
         },
@@ -141,7 +144,8 @@ def main():
     print(f"已写入 {OUT}（{len(js.encode('utf-8'))/1024:.0f} KB）")
     print(f"总题数 {sum(counts.values())}，展区 {len(zones)} 个，每次抽 {TEST_SIZE} 题，每题 {PER_SCORE} 分")
     for z in zones:
-        print(f"  {z:<10} 题库 {counts[z]:>3} 题  抽 {QUOTA[z]} 题")
+        print(f"  {z:<10} 题库 {counts[z]:>3} 题  必抽 {QUOTA[z]} 题")
+    print(f"  全库随机补抽   {extra_q} 题")
     diff = collections.Counter(q["diff"] for v in bank.values() for q in v)
     print("难度分布:", dict(diff))
 
